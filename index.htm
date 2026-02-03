@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Super Weather Pro MAX</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+    --bg:#0f172a;
+    --card:rgba(255,255,255,0.12);
+    --text:#fff;
+}
+
+.light{
+    --bg:#f5f7ff;
+    --card:rgba(255,255,255,0.95);
+    --text:#000;
+}
+
+body{
+    margin:0;
+    background:linear-gradient(135deg,#0ea5e9,#6366f1);
+    font-family:'Segoe UI',sans-serif;
+    min-height:100vh;
+    color:var(--text);
+}
+
+.container{
+    max-width:1200px;
+    margin:auto;
+    padding:20px;
+}
+
+.header{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+}
+
+.logo{
+    font-size:26px;
+    font-weight:bold;
+}
+
+.toggle{
+    font-size:22px;
+    cursor:pointer;
+}
+
+.clock{
+    font-size:18px;
+    margin-top:5px;
+}
+
+.search{
+    display:flex;
+    gap:10px;
+    margin:20px 0;
+}
+
+input{
+    flex:1;
+    padding:14px;
+    border-radius:15px;
+    border:none;
+    outline:none;
+    font-size:16px;
+}
+
+button{
+    padding:14px 18px;
+    border-radius:15px;
+    border:none;
+    background:#22c55e;
+    color:white;
+    font-size:16px;
+    cursor:pointer;
+}
+
+.cards{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:15px;
+}
+
+.card{
+    background:var(--card);
+    border-radius:20px;
+    padding:20px;
+}
+
+.big{
+    font-size:60px;
+}
+
+.week{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(100px,1fr));
+    gap:10px;
+}
+
+.day{
+    background:rgba(255,255,255,0.15);
+    border-radius:15px;
+    padding:10px;
+    text-align:center;
+}
+
+#map{
+    height:350px;
+    border-radius:20px;
+}
+
+canvas{
+    background:white;
+    border-radius:15px;
+    padding:10px;
+}
+
+.icon{
+    font-size:50px;
+    animation:float 2s infinite ease-in-out;
+}
+
+@keyframes float{
+    0%{transform:translateY(0);}
+    50%{transform:translateY(-8px);}
+    100%{transform:translateY(0);}
+}
+
+@media(max-width:900px){
+    .cards{grid-template-columns:1fr;}
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="header">
+    <div>
+        <div class="logo">🌤 Super Weather Pro MAX</div>
+        <div class="clock" id="clock"></div>
+    </div>
+    <div class="toggle" onclick="toggleMode()">🌙 / ☀️</div>
+</div>
+
+<div class="search">
+    <input id="city" placeholder="Shahar / viloyat / davlat...">
+    <button onclick="search()">Qidirish</button>
+    <button onclick="getLocation()">📍 GPS</button>
+</div>
+
+<div class="cards">
+
+<div class="card">
+    <h3 id="place">Joy tanlanmadi</h3>
+    <div class="icon" id="icon">🌤</div>
+    <div class="big" id="temp">--°</div>
+    <div id="info"></div>
+</div>
+
+<div class="card">
+    <h3>📅 7 kunlik prognoz</h3>
+    <div class="week" id="week"></div>
+</div>
+
+<div class="card">
+    <h3>📊 Harorat grafigi</h3>
+    <canvas id="chart"></canvas>
+</div>
+
+<div class="card">
+    <h3>🗺 Xarita</h3>
+    <div id="map"></div>
+</div>
+
+</div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+let map, chart;
+
+function toggleMode(){
+    document.body.classList.toggle("light");
+}
+
+function updateClock(){
+    let d=new Date();
+    document.getElementById("clock").innerHTML=
+    d.toLocaleTimeString()+" | "+d.toLocaleDateString();
+}
+setInterval(updateClock,1000);
+updateClock();
+
+function getLocation(){
+    navigator.geolocation.getCurrentPosition(pos=>{
+        loadWeather(pos.coords.latitude,pos.coords.longitude,"Sizning joyingiz");
+    })
+}
+
+function search(){
+    let city=document.getElementById("city").value;
+    fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${city}`)
+    .then(r=>r.json())
+    .then(d=>{
+        if(!d.results){alert("Topilmadi");return;}
+        let c=d.results[0];
+        loadWeather(c.latitude,c.longitude,c.name);
+    })
+}
+
+function loadWeather(lat,lon,name){
+    document.getElementById("place").innerText=name;
+
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&daily=temperature_2m_max,temperature_2m_min&timezone=auto`)
+    .then(r=>r.json())
+    .then(d=>{
+
+        let t=d.current_weather.temperature;
+        document.getElementById("temp").innerText=t+"°C";
+        document.getElementById("info").innerHTML=`💨 Shamol: ${d.current_weather.windspeed} km/h`;
+
+        document.getElementById("icon").innerText= t>25?"☀":t>10?"🌤":"❄";
+
+        let html="";
+        let labels=[];
+        let maxs=[];
+
+        for(let i=0;i<7;i++){
+            labels.push(d.daily.time[i]);
+            maxs.push(d.daily.temperature_2m_max[i]);
+            html+=`
+            <div class="day">
+                <b>${d.daily.time[i]}</b><br>
+                ☀ ${d.daily.temperature_2m_max[i]}°<br>
+                ❄ ${d.daily.temperature_2m_min[i]}°
+            </div>`
+        }
+
+        document.getElementById("week").innerHTML=html;
+        drawChart(labels,maxs);
+        showMap(lat,lon);
+    })
+}
+
+function drawChart(labels,data){
+    if(chart) chart.destroy();
+
+    chart=new Chart(document.getElementById("chart"),{
+        type:'line',
+        data:{
+            labels:labels,
+            datasets:[{
+                label:'Max harorat °C',
+                data:data,
+                borderWidth:3,
+                tension:0.4
+            }]
+        }
+    });
+}
+
+function showMap(lat,lon){
+    if(map) map.remove();
+    map=L.map('map').setView([lat,lon],10);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18}).addTo(map);
+    L.marker([lat,lon]).addTo(map);
+}
+</script>
+
+</body>
+</html>
